@@ -8,7 +8,7 @@ export type EventType =
   | 'login_success' | 'login_fail' | 'logout'
   | 'idle_timeout'  | 'abs_timeout' | 'token_refreshed'
   | 'token_expired' | 'token_invalid' | 'unauthorized_attempt'
-  | 'rate_limit_exceeded' | 'data_read' | 'data_update'
+  | 'rate_limit_exceeded' | 'data_read' | 'data_update' | 'data_purged'
 
 export type Result = 'success' | 'fail' | 'blocked'
 
