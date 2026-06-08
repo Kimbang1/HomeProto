@@ -81,6 +81,9 @@ Deno.serve(async (req) => {
     }
 
     const { id, ...updates } = parsed.data
+    if (Object.keys(updates).length === 0) {
+      return new Response(JSON.stringify({ error: '변경할 항목을 하나 이상 입력해주세요' }), { status: 400, headers })
+    }
     const { error } = await supabase.from('applications').update(updates).eq('id', id)
     if (error) {
       return new Response(JSON.stringify({ error: '수정 중 오류가 발생했습니다' }), { status: 500, headers })
