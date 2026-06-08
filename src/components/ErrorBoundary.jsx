@@ -37,7 +37,7 @@ export default class ErrorBoundary extends Component {
         {import.meta.env.DEV && (
           <pre style={{ background: '#f8f8f8', padding: '12px', borderRadius: '6px',
             fontSize: '12px', textAlign: 'left', maxWidth: '600px', overflowX: 'auto' }}>
-            {this.state.error?.toString()}
+            {this.state.error?.stack ?? this.state.error?.toString()}
           </pre>
         )}
       </div>
