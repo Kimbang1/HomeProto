@@ -10,6 +10,7 @@
 | 주소 | 역할 |
 |------|------|
 | `/` | 강좌 홍보 + 수강신청 버튼 |
+| `/confirm` | 본인 신청 확인 (이름 + 전화번호 입력) |
 | `/admin` | 신청자 목록 + 상담 관리 (비밀번호 필요) |
 
 ---
@@ -20,9 +21,18 @@
 학생이 신청 버튼 클릭
     → 개인정보 입력 모달 작성
     → 제출
-        ├─ Supabase DB 저장  (관리자 페이지용)
-        └─ Google Sheets 자동 기록  (직원 열람용)
+        → Edge Function (서버) 에서 검증
+            ├─ Supabase DB 저장  (관리자 페이지용)
+            └─ Google Sheets 자동 기록  (직원 열람용)
+
+학생이 /confirm 접속
+    → 이름 + 전화번호 입력
+        → Edge Function 에서 본인 확인
+            → 신청 상태만 반환 (민감정보 제외)
 ```
+
+> **보안 원칙**: 모든 데이터 처리는 서버(Edge Function)에서만 합니다.  
+> 브라우저에서 DB에 직접 접근하지 않습니다.
 
 ---
 
@@ -78,9 +88,20 @@ export const courses = [
 
 | 변수명 | 설명 |
 |--------|------|
+**Vercel (사이트용)**
+
+| 변수명 | 설명 |
+|--------|------|
 | `VITE_SUPABASE_URL` | Supabase 프로젝트 주소 |
-| `VITE_SUPABASE_ANON_KEY` | Supabase 공개 키 |
-| `VITE_ADMIN_PASSWORD` | 관리자 페이지 비밀번호 |
+| `VITE_SUPABASE_ANON_KEY` | Edge Function 호출 권한 키 |
+| `VITE_ADMIN_PASSWORD` | 관리자 페이지 비밀번호 (화면 잠금용) |
+
+**Supabase Secrets (서버 내부용 — 절대 외부 노출 금지)**
+
+| 변수명 | 설명 |
+|--------|------|
+| `SUPABASE_SERVICE_ROLE_KEY` | DB 직접 접근 키 (서버에서만 사용) |
+| `ADMIN_PASSWORD` | 관리자 API 검증 비밀번호 |
 | `SHEETS_WEBHOOK_URL` | Google Sheets 자동 기록 연동 주소 |
 
 ---
@@ -93,15 +114,19 @@ src/
 │   └── courses.js        ★ 강좌 데이터 (비개발자 수정 포인트)
 ├── components/
 │   ├── CourseCard.jsx     강좌 카드 UI 컴포넌트
-│   ├── ApplyModal.jsx     수강신청 모달 + 폼
+│   ├── ApplyModal.jsx     수강신청 모달 + 폼 + 개인정보동의
 │   └── FormField.jsx      폼 입력 공통 컴포넌트
 ├── pages/
 │   ├── Home.jsx           메인 홍보 페이지
+│   ├── Confirm.jsx        신청확인 페이지
 │   └── Admin.jsx          관리자 페이지
-├── lib/
-│   ├── supabase.js        Supabase 연결 설정
-│   └── sheetsSync.js      Google Sheets 동기화 헬퍼
-└── App.jsx                페이지 라우팅
+└── lib/
+    └── api.js             Edge Function 호출 중앙화
+
+supabase/functions/
+├── apply/                 수강신청 처리 (검증 → DB저장 → Sheets)
+├── check-application/     신청확인 (이름+전화 조회, 마스킹 처리)
+└── admin/                 관리자 조회·수정 (비밀번호 검증)
 ```
 
 ---
