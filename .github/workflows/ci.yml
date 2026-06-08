@@ -1,0 +1,43 @@
+# .github/workflows/ci.yml
+# 작성일: 2026-06-08
+# CI/CD 파이프라인.
+# PR 생성·업데이트 시: 프론트엔드 테스트 자동 실행
+# main 브랜치 병합 시: Vercel 자동 배포 (Vercel GitHub 연동으로 처리)
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: 프론트엔드 테스트
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Node.js 설정
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 의존성 설치
+        run: npm ci
+
+      - name: 테스트 실행 (커버리지 포함)
+        run: npm run test -- --coverage --run
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder
+
+      - name: 빌드 검증
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder
