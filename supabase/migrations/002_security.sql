@@ -34,3 +34,6 @@ CREATE POLICY "courses_public_read" ON courses FOR SELECT USING (true);
 ALTER TABLE applications    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE admin_access_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_limit_log   ENABLE ROW LEVEL SECURITY;
+
+-- Rate Limit 체크 쿼리 (ip_address + endpoint + created_at 필터) 성능 인덱스
+CREATE INDEX idx_rate_limit_ip_endpoint ON rate_limit_log (ip_address, endpoint, created_at DESC);

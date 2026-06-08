@@ -33,3 +33,6 @@ CREATE TABLE applications (
   kakao_link          text,
   CONSTRAINT unique_phone_course UNIQUE (phone, course_id)
 );
+
+-- 관리자 강좌별 필터 조회 성능을 위한 인덱스
+CREATE INDEX idx_applications_course_id ON applications (course_id);
