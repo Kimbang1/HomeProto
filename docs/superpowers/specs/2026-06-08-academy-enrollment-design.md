@@ -74,7 +74,7 @@ Body: { password }
 |------|------|
 | 1. Rate Limit 확인 | IP당 5회/10분 초과 시 429, 15분 잠금, **알림 발송** |
 | 2. 비밀번호 비교 | `timingSafeEqual`로 상수시간 비교 (타이밍 공격 방지) |
-| 3-A. 성공 | `login_success` 로그 기록 → 2시간 유효 JWT 서명 후 반환 |
+| 3-A. 성공 | `login_success` 로그 기록 → JWT 서명 후 반환 |
 | 3-B. 실패 | `login_fail` 로그 기록 → 3회 연속 실패 시 **알림 발송** |
 | 4. 응답 | `{ token: "eyJ..." }` — 프론트는 sessionStorage에 저장 |
 
@@ -82,10 +82,34 @@ Body: { password }
 ```json
 {
   "role": "admin",
-  "iat": 1234567890,
-  "exp": 1234567890  // iat + 7200 (2시간)
+  "iat": 1234567890,      // 최초 로그인 시각 (변경 불가)
+  "abs_exp": 1234567890,  // iat + 7200 (절대 만료: 2시간, 갱신 불가)
+  "exp": 1234567890       // 마지막 활동 시각 + 1200 (슬라이딩 20분)
 }
 ```
+
+**세션 동작 원칙**
+- `exp` = 마지막 활동 시점 + 20분 (활동할 때마다 갱신)
+- `abs_exp` = 최초 로그인 + 2시간 (절대 한계, 갱신 불가)
+- 20분 무활동 → `exp` 초과 → 자동 로그아웃
+- 2시간 연속 사용 → `abs_exp` 초과 → 강제 재로그인
+
+---
+
+### 4-1-B. `admin-refresh` — JWT 슬라이딩 갱신 ★신규
+
+```
+POST /functions/v1/admin-refresh
+헤더: Authorization: Bearer {현재 JWT}
+```
+
+| 단계 | 내용 |
+|------|------|
+| 1. JWT 서명 검증 | 위조·변조 확인 |
+| 2. `abs_exp` 확인 | 절대 만료(2시간) 초과 시 → 401, 재로그인 강제 |
+| 3. `exp` 확인 | 이미 20분 초과(idle timeout) 시 → 401 + `idle_timeout` 로그 |
+| 4. 갱신 | 새 `exp = now + 1200`, `abs_exp`·`iat` 유지 → 새 JWT 발급 |
+| 5. 응답 | `{ token: "eyJ..." }` — 프론트가 sessionStorage 덮어쓰기 |
 
 ---
 
@@ -202,8 +226,11 @@ CONSTRAINT unique_phone_course UNIQUE (phone, course_id)
 |------------|-----------|-----------|
 | `login_success` | 로그인 성공 | 없음 |
 | `login_fail` | 비밀번호 오류 | 3회 연속 시 발송 |
-| `logout` | 관리자 로그아웃 | 없음 |
-| `token_expired` | 만료된 JWT 사용 | 없음 (정상 만료) |
+| `logout` | 관리자 직접 로그아웃 | 없음 |
+| `idle_timeout` | 20분 무활동 자동 로그아웃 | 없음 (정상 동작) |
+| `abs_timeout` | 2시간 절대 만료 강제 로그아웃 | 없음 (정상 동작) |
+| `token_refreshed` | 활동 감지 → JWT 슬라이딩 갱신 | 없음 |
+| `token_expired` | 만료 후 재사용 시도 | 없음 |
 | `token_invalid` | 서명 불일치 JWT | 즉시 발송 |
 | `unauthorized_attempt` | JWT 없이 admin 접근 | 즉시 발송 |
 | `rate_limit_exceeded` | Rate Limit 초과 | 즉시 발송 |
@@ -298,8 +325,11 @@ IP:   123.456.789.0
 
 ## 9. 관리자 페이지 기능
 
-- **로그인**: 비밀번호 입력 → JWT 발급 → sessionStorage 저장 (2시간 유효)
-- **JWT 만료**: 자동 로그아웃 + 재로그인 유도
+- **로그인**: 비밀번호 입력 → JWT 발급 → sessionStorage 저장
+- **슬라이딩 세션**: 클릭·입력·스크롤 등 활동 감지 시 `admin-refresh` 호출 → JWT 갱신 (20분 연장)
+- **Idle Timeout**: 20분 무활동 → 프론트가 sessionStorage JWT 삭제 → 자동 로그아웃 → `idle_timeout` 로그
+- **절대 만료**: 2시간 연속 사용 시 `abs_exp` 초과 → 강제 재로그인 → `abs_timeout` 로그
+- **활동 감지 방식**: throttle 적용 (1분에 최대 1회 refresh 호출, 불필요한 API 호출 방지)
 - **신청자 목록**: 강좌별 필터, 신청일 역순
 - **상담 상태 변경**: 접수 → 상담예정 → 상담완료
 - **메모 입력**: 신청자별 자유 텍스트
@@ -356,7 +386,9 @@ HomeProto/
 │       │   ├── logger.ts         # admin_access_log 기록 공통 함수
 │       │   └── alert.ts          # Slack/Discord 알림 공통 함수
 │       ├── admin-login/
-│       │   └── index.ts          # 로그인 + JWT 발급
+│       │   └── index.ts          # 로그인 + JWT 발급 (abs_exp 포함)
+│       ├── admin-refresh/
+│       │   └── index.ts          # 슬라이딩 JWT 갱신 (abs_exp 검증 후 exp만 연장)
 │       ├── apply/
 │       │   └── index.ts          # 수강신청 처리
 │       ├── check-application/
@@ -416,7 +448,7 @@ SLACK_WEBHOOK_URL=           # Slack 또는 Discord 웹훅 URL
 1. Vite + React 프로젝트 초기화 + vercel.json 보안 헤더
 2. Supabase 마이그레이션 (001_schema + 002_security) + RLS 설정
 3. Edge Function 공통 모듈 (auth / rateLimit / logger / alert)
-4. Edge Function 4종 구현 (admin-login / apply / check-application / admin)
+4. Edge Function 5종 구현 (admin-login / admin-refresh / apply / check-application / admin)
 5. 메인 페이지 (CourseCard, ApplyModal, FormField)
 6. 신청확인 페이지 (Confirm)
 7. 관리자 페이지 (Admin) — JWT 로그인 포함
