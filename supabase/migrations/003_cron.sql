@@ -19,6 +19,22 @@ CREATE EXTENSION IF NOT EXISTS pg_cron;
 
 -- 매일 오전 3시 (KST = UTC 18:00) 실행
 SELECT cron.schedule(
+  'purge-rate-limit-log',
+  '30 18 * * *',  -- KST 03:30
+  $$
+    DELETE FROM rate_limit_log WHERE created_at < now() - INTERVAL '7 days';
+  $$
+);
+
+SELECT cron.schedule(
+  'purge-access-log',
+  '45 18 * * *',  -- KST 03:45
+  $$
+    DELETE FROM admin_access_log WHERE created_at < now() - INTERVAL '90 days';
+  $$
+);
+
+SELECT cron.schedule(
   'purge-expired-applications',
   '0 18 * * *',
   $$

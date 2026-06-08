@@ -38,7 +38,9 @@ export async function checkRateLimit(
 }
 
 export function getClientIP(req: Request): string {
-  return req.headers.get('x-forwarded-for')?.split(',')[0].trim()
+  // cf-connecting-ip: Cloudflare가 주입 — 클라이언트가 위조 불가
+  // x-forwarded-for 첫 번째 값은 클라이언트가 직접 조작할 수 있어 Rate Limit 우회 가능
+  return req.headers.get('cf-connecting-ip')
     ?? req.headers.get('x-real-ip')
     ?? 'unknown'
 }

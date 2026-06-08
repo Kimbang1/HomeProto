@@ -65,10 +65,21 @@ Deno.serve(async (req) => {
   const sheetsUrl    = Deno.env.get('SHEETS_WEBHOOK_URL')
   const sheetsSecret = Deno.env.get('SHEETS_WEBHOOK_SECRET')
   if (sheetsUrl && sheetsSecret) {
+    const _ts      = Date.now()
+    const payload  = { ...parsed.data, id: data.id, _ts }
+    const bodyStr  = JSON.stringify(payload)
+    // 재전송 공격 방지: HMAC-SHA256 서명을 body에 포함
+    const sigKey   = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(sheetsSecret),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+    )
+    const sigBuf   = await crypto.subtle.sign('HMAC', sigKey, new TextEncoder().encode(bodyStr))
+    const _sig     = Array.from(new Uint8Array(sigBuf))
+      .map(b => b.toString(16).padStart(2, '0')).join('')
     await fetch(sheetsUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': sheetsSecret },
-      body: JSON.stringify({ ...parsed.data, id: data.id }),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, _sig }),
     }).catch(() => {})
   }
 

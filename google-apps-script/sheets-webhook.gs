@@ -9,13 +9,25 @@ const COURSE_SHEET_MAP = { 1: '컴퓨터활용', 2: 'FigmaUIUX', 3: '전산세�
 
 function doPost(e) {
   const secret = PropertiesService.getScriptProperties().getProperty('WEBHOOK_SECRET')
-  const reqSecret = e.parameter.secret || (e.postData && JSON.parse(e.postData.contents || '{}').secret)
-  if (reqSecret !== secret) {
+  const raw    = e.postData.contents
+  const data   = JSON.parse(raw)
+
+  // _sig, _ts 추출 후 원본 페이로드 복원
+  const { _sig: receivedSig, ...rest } = data
+  const expectedSig = computeHmacSha256(secret, JSON.stringify(rest))
+
+  // 서명 검증
+  if (!receivedSig || receivedSig !== expectedSig) {
     return ContentService.createTextOutput(JSON.stringify({ error: 'unauthorized' }))
       .setMimeType(ContentService.MimeType.JSON)
   }
 
-  const data = JSON.parse(e.postData.contents)
+  // 타임스탬프 검증: 5분(300,000ms) 초과 요청 거부 (재전송 공격 방지)
+  if (!rest._ts || Math.abs(Date.now() - rest._ts) > 300000) {
+    return ContentService.createTextOutput(JSON.stringify({ error: 'timestamp expired' }))
+      .setMimeType(ContentService.MimeType.JSON)
+  }
+
   const sheetName = COURSE_SHEET_MAP[data.course_id] || '기타'
   const ss    = SpreadsheetApp.openById(SPREADSHEET_ID)
   let sheet   = ss.getSheetByName(sheetName)
@@ -41,4 +53,11 @@ function doPost(e) {
 
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
     .setMimeType(ContentService.MimeType.JSON)
+}
+
+function computeHmacSha256(secret, message) {
+  const sigBytes = Utilities.computeHmacSha256Signature(message, secret)
+  return sigBytes.map(function(b) {
+    return (b < 0 ? b + 256 : b).toString(16).padStart(2, '0')
+  }).join('')
 }

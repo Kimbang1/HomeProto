@@ -15,7 +15,9 @@ const patchSchema = z.object({
   id:          z.string().uuid(),
   status:      z.enum(['접수','상담예정','상담완료']).optional(),
   memo:        z.string().max(2000).optional(),
-  kakao_link:  z.string().url().or(z.literal('')).optional(),
+  kakao_link:  z.string().url()
+    .refine(url => url.startsWith('https://'), { message: 'https URL만 허용됩니다' })
+    .or(z.literal('')).optional(),
 })
 
 async function authenticate(req: Request, ip: string, ua: string) {

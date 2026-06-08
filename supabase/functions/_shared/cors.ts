@@ -8,12 +8,16 @@ const ALLOWED_ORIGINS = [
 
 export function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('origin') ?? ''
-  const allowed = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0]
-  return {
-    'Access-Control-Allow-Origin': allowed,
+  const base: Record<string, string> = {
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Vary': 'Origin',
   }
+  // 허용된 Origin만 ACAO 헤더 반환. 미허가 Origin에 헤더를 노출하지 않음.
+  if (ALLOWED_ORIGINS.includes(origin)) {
+    base['Access-Control-Allow-Origin'] = origin
+  }
+  return base
 }
 
 export function handleOptions(req: Request): Response | null {

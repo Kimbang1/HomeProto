@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { adminLogin, adminRefresh, adminGetApplications, adminUpdateApplication } from '../lib/api'
+import { adminLogin, adminRefresh, adminGetApplications, adminUpdateApplication, adminLogout } from '../lib/api'
 
 const IDLE_MS    = 20 * 60 * 1000
 const THROTTLE_MS = 60 * 1000
@@ -85,9 +85,11 @@ export default function Admin() {
   }
 
   const handleLogout = () => {
+    const jwt = getToken()
     clearToken()
     setTokenState(null)
     clearTimeout(idleTimerRef.current)
+    if (jwt) adminLogout(jwt).catch(() => {})
   }
 
   const handleUpdate = async (id, fields) => {

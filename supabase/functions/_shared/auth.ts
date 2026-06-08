@@ -43,6 +43,9 @@ export async function verifyJWT(token: string): Promise<JWTPayload | null> {
   try {
     const [header, body, sig] = token.split('.')
     if (!header || !body || !sig) return null
+    // alg:none 공격 방지: 헤더가 HS256인지 명시적으로 검증
+    const { alg } = JSON.parse(decodeB64url(header)) as { alg: string }
+    if (alg !== 'HS256') return null
     const key   = await getKey()
     const sigBuf = Uint8Array.from(decodeB64url(sig), c => c.charCodeAt(0))
     const valid  = await crypto.subtle.verify(

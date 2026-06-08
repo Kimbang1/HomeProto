@@ -6,7 +6,7 @@ import { corsHeaders, handleOptions } from '../_shared/cors.ts'
 import { verifyJWT, signJWT, makeRefreshPayload, extractBearer } from '../_shared/auth.ts'
 import { log } from '../_shared/logger.ts'
 import { sendAlertIfNeeded } from '../_shared/alert.ts'
-import { getClientIP } from '../_shared/rateLimit.ts'
+import { checkRateLimit, getClientIP } from '../_shared/rateLimit.ts'
 
 Deno.serve(async (req) => {
   const options = handleOptions(req)
@@ -15,6 +15,13 @@ Deno.serve(async (req) => {
   const ip        = getClientIP(req)
   const userAgent = req.headers.get('user-agent') ?? ''
   const headers   = { ...corsHeaders(req), 'Content-Type': 'application/json' }
+
+  // Rate Limit: 10분 내 30회 (1분에 3회 정도 허용 — 정상 슬라이딩 세션 패턴)
+  const rl = await checkRateLimit(ip, { endpoint: 'admin-refresh', maxCount: 30, windowMinutes: 10 })
+  if (rl.blocked) {
+    await log({ event_type: 'rate_limit_exceeded', result: 'blocked', ip_address: ip, user_agent: userAgent })
+    return new Response(JSON.stringify({ error: '잠시 후 다시 시도해주세요' }), { status: 429, headers })
+  }
 
   const raw     = extractBearer(req)
   const payload = raw ? await verifyJWT(raw) : null

@@ -35,6 +35,9 @@ export const adminGetApplications = (token, courseId) => {
 export const adminUpdateApplication = (token, body) =>
   callEdge('/admin', { method: 'PATCH', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
 
+export const adminLogout = (token) =>
+  callEdge('/admin-logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+
 // 보안 로그 조회
 export const adminGetLogs = (token, params = {}) => {
   const qs = new URLSearchParams(
