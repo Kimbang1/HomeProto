@@ -6,7 +6,7 @@
 
 **Architecture:** React(Vite) 프론트엔드는 Supabase Edge Function을 통해서만 DB에 접근한다. Edge Function 5종이 검증·인증·로깅·알림을 담당하고, 신청 데이터는 Supabase DB와 Google Sheets에 이중 저장된다. 관리자 세션은 JWT 슬라이딩(20분 idle timeout, 2시간 절대 만료) 방식으로 보호된다.
 
-**Tech Stack:** React 18, Vite 5, React Router v6, React Hook Form, Zod, Supabase(PostgreSQL + Edge Functions/Deno), Google Apps Script, Vercel
+**Tech Stack:** React 18, Vite 5, React Router v6, React Hook Form, Zod, Supabase(PostgreSQL + Edge Functions/Deno + pg_cron), Google Apps Script, Vercel, GitHub Actions
 
 ---
 
@@ -29,16 +29,23 @@ HomeProto/
 │   │   ├── FormField.jsx                # 폼 입력 공통 컴포넌트
 │   │   ├── CourseCard.jsx               # 강좌 카드
 │   │   └── ApplyModal.jsx               # 수강신청 모달
+│   ├── components/
+│   │   ├── FormField.jsx                # 폼 입력 공통 컴포넌트
+│   │   ├── CourseCard.jsx               # 강좌 카드
+│   │   ├── ApplyModal.jsx               # 수강신청 모달
+│   │   └── ErrorBoundary.jsx            # ★신규 전역 오류 처리
 │   ├── pages/
 │   │   ├── Home.jsx                     # 메인 홍보 페이지
 │   │   ├── Confirm.jsx                  # 신청확인 페이지
-│   │   └── Admin.jsx                    # 관리자 페이지
+│   │   ├── Admin.jsx                    # 관리자 페이지
+│   │   └── AdminLogs.jsx                # ★신규 보안 로그 조회 페이지
 │   └── styles/
 │       └── global.css                   # 전역 CSS (반응형)
 ├── supabase/
 │   ├── migrations/
 │   │   ├── 001_schema.sql               # 기본 테이블
-│   │   └── 002_security.sql             # 로그 테이블 + RLS + 제약
+│   │   ├── 002_security.sql             # 로그 테이블 + RLS + 제약
+│   │   └── 003_cron.sql                 # ★신규 pg_cron 개인정보 자동 파기
 │   └── functions/
 │       ├── _shared/
 │       │   ├── auth.ts                  # JWT 서명·검증
@@ -50,7 +57,11 @@ HomeProto/
 │       ├── admin-refresh/index.ts       # JWT 슬라이딩 갱신
 │       ├── apply/index.ts               # 수강신청 처리
 │       ├── check-application/index.ts   # 사용자 신청확인
-│       └── admin/index.ts               # 관리자 조회·수정
+│       ├── admin/index.ts               # 관리자 조회·수정
+│       └── admin-logs/index.ts          # ★신규 보안 로그 조회
+├── .github/
+│   └── workflows/
+│       └── ci.yml                       # ★신규 CI/CD (테스트 + 배포)
 └── google-apps-script/
     └── sheets-webhook.gs                # Sheets 자동 기록
 ```
@@ -2052,8 +2063,9 @@ npx supabase functions deploy admin-refresh
 npx supabase functions deploy apply
 npx supabase functions deploy check-application
 npx supabase functions deploy admin
+npx supabase functions deploy admin-logs
 ```
-Expected: `✓ Deployed` 메시지 5개
+Expected: `✓ Deployed` 메시지 6개
 
 ---
 
@@ -2128,3 +2140,560 @@ git commit -m "chore: 배포 설정 완료, 보안 검증 체크리스트"
 | 보안 HTTP 헤더 | Task 1 (vercel.json) |
 | courses.js 비개발자 수정 | Task 10 (courses.js 주석) |
 | 파일당 500줄 이하 | 전 파일 준수 확인됨 |
+| 개인정보 자동 파기 | Task 20 (pg_cron) |
+| 전역 오류 처리 | Task 21 (ErrorBoundary) |
+| 보안 로그 조회 UI | Task 22 (AdminLogs + admin-logs) |
+| CI/CD 자동화 | Task 23 (GitHub Actions) |
+
+---
+
+## Phase 7 — 안정성·법적 의무·운영 자동화
+
+### Task 20: 개인정보 자동 파기 스케줄러 (법적 의무)
+
+**Files:**
+- Create: `supabase/migrations/003_cron.sql`
+
+- [ ] **Step 1: 003_cron.sql 작성**
+
+```sql
+-- supabase/migrations/003_cron.sql
+-- 작성일: 2026-06-08
+-- 개인정보보호법 준수: 상담 완료 후 1년 경과 데이터 자동 파기.
+-- 실행 주기 변경: cron.schedule 첫 번째 인수(크론 표현식) 수정.
+-- 보유 기간 변경: INTERVAL '1 year' 값 수정.
+
+-- pg_cron 확장 활성화 (Supabase에서 기본 제공)
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+
+-- 매일 오전 3시 (KST = UTC 18:00) 실행
+SELECT cron.schedule(
+  'purge-expired-applications',   -- 작업 이름 (중복 불가)
+  '0 18 * * *',                   -- UTC 기준 매일 18:00 = KST 03:00
+  $$
+    -- 상담 완료 후 1년 경과한 신청 데이터 삭제
+    WITH deleted AS (
+      DELETE FROM applications
+      WHERE status = '상담완료'
+        AND created_at < now() - INTERVAL '1 year'
+      RETURNING id
+    )
+    -- 파기 내역 감사 로그 기록
+    INSERT INTO admin_access_log (event_type, result, details)
+    SELECT
+      'data_purged',
+      'success',
+      jsonb_build_object('purged_count', count(*), 'purged_at', now())
+    FROM deleted;
+  $$
+);
+```
+
+- [ ] **Step 2: 마이그레이션 적용**
+
+```bash
+npx supabase db push
+```
+Expected: `Applying migration 003_cron.sql... done`
+
+- [ ] **Step 3: 파기 스케줄 확인**
+
+Supabase 대시보드 → Database → Extensions → `pg_cron` 활성화 확인  
+Database → Functions → `cron.job` 테이블에서 `purge-expired-applications` 항목 확인
+
+- [ ] **Step 4: 커밋**
+
+```bash
+git add supabase/migrations/003_cron.sql
+git commit -m "feat: 개인정보 자동 파기 스케줄러 (pg_cron, 매일 KST 03:00)"
+```
+
+---
+
+### Task 21: ErrorBoundary 전역 오류 처리
+
+**Files:**
+- Create: `src/components/ErrorBoundary.jsx`
+- Modify: `src/main.jsx`
+
+- [ ] **Step 1: ErrorBoundary 테스트 작성 (RED)**
+
+```jsx
+// src/components/ErrorBoundary.test.jsx
+import { render, screen } from '@testing-library/react'
+import ErrorBoundary from './ErrorBoundary'
+
+function Bomb() {
+  throw new Error('테스트 오류')
+}
+
+test('자식 컴포넌트 오류 시 폴백 UI를 표시한다', () => {
+  // React가 콘솔에 오류를 출력하는 것을 억제
+  const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  render(
+    <ErrorBoundary>
+      <Bomb />
+    </ErrorBoundary>
+  )
+  expect(screen.getByText(/문제가 발생했습니다/)).toBeInTheDocument()
+  spy.mockRestore()
+})
+```
+
+- [ ] **Step 2: 테스트 실행 → FAIL 확인**
+
+```bash
+npx vitest run src/components/ErrorBoundary.test.jsx
+```
+Expected: FAIL (ErrorBoundary 미존재)
+
+- [ ] **Step 3: ErrorBoundary.jsx 작성**
+
+```jsx
+// src/components/ErrorBoundary.jsx
+// 작성일: 2026-06-08
+// 전역 오류 처리 컴포넌트. 예상치 못한 React 오류 발생 시 빈 화면 대신 안내 문구 표시.
+// 오류 메시지 변경: fallback JSX 내 텍스트 수정.
+import { Component } from 'react'
+
+export default class ErrorBoundary extends Component {
+  constructor(props) {
+    super(props)
+    this.state = { hasError: false, error: null }
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, error }
+  }
+
+  componentDidCatch(error, info) {
+    // 운영 환경에서는 에러 수집 서비스로 전송 가능
+    console.error('[ErrorBoundary]', error, info.componentStack)
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children
+
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        flexDirection: 'column', gap: '16px', padding: '20px', textAlign: 'center' }}>
+        <h1 style={{ fontSize: '24px', color: '#cc3333' }}>문제가 발생했습니다</h1>
+        <p style={{ color: '#666', maxWidth: '400px' }}>
+          일시적인 오류가 발생했습니다.<br />
+          페이지를 새로 고침하거나, 문제가 계속되면 관리자에게 문의해주세요.
+        </p>
+        <button onClick={() => window.location.reload()}
+          style={{ padding: '10px 24px', background: '#3355cc', color: '#fff',
+            border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '15px' }}>
+          새로 고침
+        </button>
+        {import.meta.env.DEV && (
+          <pre style={{ background: '#f8f8f8', padding: '12px', borderRadius: '6px',
+            fontSize: '12px', textAlign: 'left', maxWidth: '600px', overflowX: 'auto' }}>
+            {this.state.error?.toString()}
+          </pre>
+        )}
+      </div>
+    )
+  }
+}
+```
+
+- [ ] **Step 4: 테스트 실행 → PASS 확인**
+
+```bash
+npx vitest run src/components/ErrorBoundary.test.jsx
+```
+Expected: PASS (1 test passed)
+
+- [ ] **Step 5: main.jsx에 ErrorBoundary 적용**
+
+```jsx
+// src/main.jsx
+// 작성일: 2026-06-08 | 앱 진입점. 수정 불필요.
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App'
+import ErrorBoundary from './components/ErrorBoundary'
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  </StrictMode>
+)
+```
+
+- [ ] **Step 6: 커밋**
+
+```bash
+git add src/components/ErrorBoundary.jsx src/components/ErrorBoundary.test.jsx src/main.jsx
+git commit -m "feat: ErrorBoundary 전역 오류 처리 (TDD, 개발환경 스택트레이스 표시)"
+```
+
+---
+
+### Task 22: 보안 로그 조회 (admin-logs Edge Function + AdminLogs 페이지)
+
+**Files:**
+- Create: `supabase/functions/admin-logs/index.ts`
+- Create: `src/pages/AdminLogs.jsx`
+- Modify: `src/lib/api.js` (adminGetLogs 추가)
+- Modify: `src/App.jsx` (/admin/logs 라우트 추가)
+- Modify: `src/pages/Admin.jsx` (사이드바에 로그 링크 추가)
+
+- [ ] **Step 1: admin-logs/index.ts 작성**
+
+```typescript
+// supabase/functions/admin-logs/index.ts
+// 작성일: 2026-06-08
+// 관리자 보안 로그 조회. JWT 인증 필요. 날짜·이벤트유형 필터 지원.
+// 조회 건수 변경: limit 기본값 수정.
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { corsHeaders, handleOptions } from '../_shared/cors.ts'
+import { verifyJWT, extractBearer } from '../_shared/auth.ts'
+import { log } from '../_shared/logger.ts'
+import { sendAlertIfNeeded } from '../_shared/alert.ts'
+import { getClientIP } from '../_shared/rateLimit.ts'
+
+Deno.serve(async (req) => {
+  const options = handleOptions(req)
+  if (options) return options
+
+  const ip      = getClientIP(req)
+  const ua      = req.headers.get('user-agent') ?? ''
+  const headers = { ...corsHeaders(req), 'Content-Type': 'application/json' }
+
+  const raw     = extractBearer(req)
+  const payload = raw ? await verifyJWT(raw) : null
+
+  if (!raw) {
+    await log({ event_type: 'unauthorized_attempt', result: 'fail', ip_address: ip, user_agent: ua,
+      details: { endpoint: 'admin-logs' } })
+    await sendAlertIfNeeded('unauthorized_attempt', ip, ua)
+    return new Response(JSON.stringify({ error: '인증이 필요합니다' }), { status: 401, headers })
+  }
+
+  if (!payload) {
+    await log({ event_type: 'token_invalid', result: 'fail', ip_address: ip, user_agent: ua })
+    await sendAlertIfNeeded('token_invalid', ip, ua)
+    return new Response(JSON.stringify({ error: '유효하지 않은 토큰입니다' }), { status: 401, headers })
+  }
+
+  const url        = new URL(req.url)
+  const eventType  = url.searchParams.get('event_type')   // 특정 이벤트 필터
+  const dateFrom   = url.searchParams.get('date_from')    // 시작일 (YYYY-MM-DD)
+  const limit      = Math.min(Number(url.searchParams.get('limit') ?? '100'), 500)
+  const offset     = Number(url.searchParams.get('offset') ?? '0')
+
+  const supabase = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  )
+
+  let query = supabase
+    .from('admin_access_log')
+    .select('*', { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(offset, offset + limit - 1)
+
+  if (eventType) query = query.eq('event_type', eventType)
+  if (dateFrom)  query = query.gte('created_at', dateFrom)
+
+  const { data, count, error } = await query
+  if (error) {
+    return new Response(JSON.stringify({ error: '조회 중 오류가 발생했습니다' }), { status: 500, headers })
+  }
+
+  return new Response(JSON.stringify({ logs: data, total: count, limit, offset }), { status: 200, headers })
+})
+```
+
+- [ ] **Step 2: api.js에 adminGetLogs 추가**
+
+기존 `src/lib/api.js` 파일 끝에 다음 라인 추가:
+
+```js
+// 보안 로그 조회
+export const adminGetLogs = (token, params = {}) => {
+  const qs = new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])
+  ).toString()
+  return callEdge(`/admin-logs${qs ? '?' + qs : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}
+```
+
+- [ ] **Step 3: AdminLogs.jsx 작성**
+
+```jsx
+// src/pages/AdminLogs.jsx
+// 작성일: 2026-06-08
+// 보안 로그 조회 페이지. 비인가 접근 이벤트는 빨간색으로 강조 표시.
+// 이 페이지는 /admin/logs 경로로 접근 (JWT 세션 공유).
+
+import { useState, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { adminGetLogs } from '../lib/api'
+
+// 비인가 접근 관련 이벤트: 빨간색 강조
+const DANGER_EVENTS = new Set(['token_invalid', 'unauthorized_attempt', 'rate_limit_exceeded'])
+const WARN_EVENTS   = new Set(['login_fail', 'token_expired'])
+
+const EVENT_LABEL = {
+  login_success: '로그인 성공', login_fail: '로그인 실패', logout: '로그아웃',
+  idle_timeout: '자동 로그아웃(idle)', abs_timeout: '자동 로그아웃(2h)', token_refreshed: '토큰 갱신',
+  token_expired: '만료 토큰 사용', token_invalid: '위조 토큰 사용', unauthorized_attempt: '비인가 접근',
+  rate_limit_exceeded: 'Rate Limit 초과', data_read: '목록 조회', data_update: '데이터 수정',
+  data_purged: '개인정보 자동 파기',
+}
+
+function rowColor(eventType) {
+  if (DANGER_EVENTS.has(eventType)) return '#fff0f0'
+  if (WARN_EVENTS.has(eventType))   return '#fffbe6'
+  return '#fff'
+}
+
+const getToken = () => sessionStorage.getItem('admin_jwt')
+
+export default function AdminLogs() {
+  const [logs,        setLogs]        = useState([])
+  const [total,       setTotal]       = useState(0)
+  const [loading,     setLoading]     = useState(true)
+  const [eventFilter, setEventFilter] = useState('')
+  const [dateFrom,    setDateFrom]    = useState('')
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    const token = getToken()
+    if (!token) { navigate('/admin'); return }
+
+    setLoading(true)
+    adminGetLogs(token, {
+      event_type: eventFilter || undefined,
+      date_from:  dateFrom   || undefined,
+      limit: 100,
+    })
+      .then(res => { setLogs(res.logs); setTotal(res.total) })
+      .catch(() => navigate('/admin'))
+      .finally(() => setLoading(false))
+  }, [eventFilter, dateFrom, navigate])
+
+  const dangerCount = logs.filter(l => DANGER_EVENTS.has(l.event_type)).length
+
+  return (
+    <div style={{ display: 'flex', minHeight: '100vh' }}>
+      {/* 사이드바 */}
+      <aside style={{ width: '200px', background: '#1a2a5e', color: '#fff', padding: '24px 16px', flexShrink: 0 }}>
+        <h2 style={{ fontSize: '16px', marginBottom: '24px' }}>관리자</h2>
+        <button onClick={() => navigate('/admin')}
+          style={sideBtn}>신청자 목록</button>
+        <button onClick={() => navigate('/admin/logs')}
+          style={{ ...sideBtn, background: '#3355cc' }}>보안 로그</button>
+      </aside>
+
+      <main style={{ flex: 1, padding: '24px', overflow: 'auto' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '20px', flexWrap: 'wrap' }}>
+          <h1 style={{ margin: 0 }}>보안 로그</h1>
+          {dangerCount > 0 && (
+            <span style={{ background: '#cc3333', color: '#fff', borderRadius: '20px', padding: '4px 14px', fontSize: '13px' }}>
+              🚨 위험 이벤트 {dangerCount}건
+            </span>
+          )}
+          <span style={{ color: '#888', fontSize: '14px', marginLeft: 'auto' }}>전체 {total}건</span>
+        </div>
+
+        {/* 필터 */}
+        <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', flexWrap: 'wrap' }}>
+          <select value={eventFilter} onChange={e => setEventFilter(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc' }}>
+            <option value="">전체 이벤트</option>
+            {Object.entries(EVENT_LABEL).map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
+          <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+            style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ccc' }} />
+          <button onClick={() => { setEventFilter(''); setDateFrom('') }}
+            style={{ padding: '8px 16px', borderRadius: '6px', border: '1px solid #ccc', cursor: 'pointer', background: '#fff' }}>
+            초기화
+          </button>
+        </div>
+
+        {loading ? <p>로딩 중...</p> : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr style={{ background: '#f0f4ff' }}>
+                  {['시각(KST)', '이벤트', '결과', 'IP', '기기'].map(h => (
+                    <th key={h} style={thStyle}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map(log => (
+                  <tr key={log.id} style={{ background: rowColor(log.event_type) }}>
+                    <td style={tdStyle}>{new Date(log.created_at).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })}</td>
+                    <td style={{ ...tdStyle, fontWeight: DANGER_EVENTS.has(log.event_type) ? 700 : 400,
+                      color: DANGER_EVENTS.has(log.event_type) ? '#cc3333' : WARN_EVENTS.has(log.event_type) ? '#996600' : '#222' }}>
+                      {EVENT_LABEL[log.event_type] ?? log.event_type}
+                    </td>
+                    <td style={tdStyle}>{log.result}</td>
+                    <td style={tdStyle}>{log.ip_address ?? '-'}</td>
+                    <td style={{ ...tdStyle, maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {log.user_agent ? log.user_agent.slice(0, 60) : '-'}
+                    </td>
+                  </tr>
+                ))}
+                {logs.length === 0 && (
+                  <tr><td colSpan={5} style={{ textAlign: 'center', padding: '32px', color: '#888' }}>로그가 없습니다</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
+
+const sideBtn = { display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px',
+  marginBottom: '4px', borderRadius: '6px', border: 'none', cursor: 'pointer',
+  background: 'transparent', color: '#fff', fontSize: '14px' }
+const thStyle = { padding: '10px 12px', textAlign: 'left', fontWeight: 600, borderBottom: '2px solid #dde' }
+const tdStyle = { padding: '10px 12px', borderBottom: '1px solid #eee' }
+```
+
+- [ ] **Step 4: App.jsx에 /admin/logs 라우트 추가**
+
+```jsx
+// src/App.jsx (수정)
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import Home       from './pages/Home'
+import Confirm    from './pages/Confirm'
+import Admin      from './pages/Admin'
+import AdminLogs  from './pages/AdminLogs'
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/"            element={<Home />} />
+        <Route path="/confirm"     element={<Confirm />} />
+        <Route path="/admin"       element={<Admin />} />
+        <Route path="/admin/logs"  element={<AdminLogs />} />
+      </Routes>
+    </BrowserRouter>
+  )
+}
+```
+
+- [ ] **Step 5: Admin.jsx 사이드바에 로그 링크 추가**
+
+`Admin.jsx`의 사이드바(aside) 내 로그아웃 버튼 위에 다음 추가:
+
+```jsx
+// Admin.jsx 사이드바 내부 (로그아웃 버튼 바로 위)
+import { useNavigate } from 'react-router-dom'
+// ... (컴포넌트 내부)
+const navigate = useNavigate()
+
+// 사이드바 버튼 목록에 추가:
+<button onClick={() => navigate('/admin/logs')}
+  style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px',
+    marginTop: '8px', border: 'none', background: 'transparent', color: '#aac4ff', cursor: 'pointer', fontSize: '14px' }}>
+  보안 로그 →
+</button>
+```
+
+- [ ] **Step 6: 커밋**
+
+```bash
+git add supabase/functions/admin-logs/ src/pages/AdminLogs.jsx src/lib/api.js src/App.jsx src/pages/Admin.jsx
+git commit -m "feat: 보안 로그 조회 (admin-logs Edge Function, AdminLogs 페이지, 위험이벤트 강조)"
+```
+
+---
+
+### Task 23: CI/CD — GitHub Actions
+
+**Files:**
+- Create: `.github/workflows/ci.yml`
+
+- [ ] **Step 1: ci.yml 작성**
+
+```yaml
+# .github/workflows/ci.yml
+# 작성일: 2026-06-08
+# CI/CD 파이프라인.
+# PR 생성·업데이트 시: 프론트엔드 테스트 자동 실행
+# main 브랜치 병합 시: Vercel 자동 배포 (Vercel GitHub 연동으로 처리)
+# 테스트 커맨드 변경: run 섹션의 npm 명령어 수정.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: 프론트엔드 테스트
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Node.js 설정
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: 의존성 설치
+        run: npm ci
+
+      - name: 테스트 실행 (커버리지 포함)
+        run: npm run test -- --coverage --run
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder
+
+      - name: 빌드 검증
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: placeholder
+```
+
+- [ ] **Step 2: package.json에 test 스크립트 확인 및 추가**
+
+`package.json`의 `scripts` 섹션에 다음이 있는지 확인, 없으면 추가:
+
+```json
+{
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest",
+    "test:coverage": "vitest --coverage"
+  }
+}
+```
+
+- [ ] **Step 3: GitHub에 푸시 후 Actions 탭 확인**
+
+```bash
+git add .github/
+git commit -m "ci: GitHub Actions 워크플로우 (PR 테스트, main 빌드 검증)"
+git push origin main
+```
+GitHub → Actions 탭 → 워크플로우 실행 상태 확인  
+Expected: ✅ 테스트 통과, ✅ 빌드 성공
