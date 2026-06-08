@@ -34,3 +34,13 @@ export const adminGetApplications = (token, courseId) => {
 
 export const adminUpdateApplication = (token, body) =>
   callEdge('/admin', { method: 'PATCH', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+
+// 보안 로그 조회
+export const adminGetLogs = (token, params = {}) => {
+  const qs = new URLSearchParams(
+    Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])
+  ).toString()
+  return callEdge(`/admin-logs${qs ? '?' + qs : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+}

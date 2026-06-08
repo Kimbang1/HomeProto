@@ -5,6 +5,7 @@
 // 비밀번호 변경: Supabase Secrets의 ADMIN_PASSWORD 값 변경.
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { adminLogin, adminRefresh, adminGetApplications, adminUpdateApplication } from '../lib/api'
 
 const IDLE_MS    = 20 * 60 * 1000
@@ -24,6 +25,7 @@ export default function Admin() {
   const [loading,      setLoading]     = useState(false)
   const lastRefreshRef = useRef(0)
   const idleTimerRef   = useRef(null)
+  const navigate = useNavigate()
 
   const onActivity = useCallback(async () => {
     const now = Date.now()
@@ -109,6 +111,11 @@ export default function Admin() {
             {label}
           </button>
         ))}
+        <button onClick={() => navigate('/admin/logs')}
+          style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px',
+            marginTop: '8px', border: 'none', background: 'transparent', color: '#aac4ff', cursor: 'pointer', fontSize: '14px' }}>
+          보안 로그 →
+        </button>
         <button onClick={handleLogout}
           style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px',
             marginTop: '32px', border: 'none', background: 'transparent', color: '#ff9999', cursor: 'pointer', fontSize: '14px' }}>
