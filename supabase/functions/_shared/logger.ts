@@ -25,5 +25,5 @@ export async function log(entry: LogEntry): Promise<void> {
     Deno.env.get('SUPABASE_URL')!,
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
   )
-  await supabase.from('admin_access_log').insert(entry)
+  await supabase.from('admin_access_log').insert(entry).catch(() => {})
 }
