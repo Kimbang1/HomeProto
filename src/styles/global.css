@@ -1,0 +1,18 @@
+/* src/styles/global.css */
+/* 작성일: 2026-06-08 | 전역 스타일. 반응형 기준점: 768px(태블릿), 480px(모바일) */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: 'Pretendard', 'Apple SD Gothic Neo', sans-serif; color: #222; background: #f9f9f9; }
+
+.container { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+
+.course-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+  margin-top: 40px;
+}
+
+@media (max-width: 768px) {
+  .course-grid { grid-template-columns: 1fr; }
+}
