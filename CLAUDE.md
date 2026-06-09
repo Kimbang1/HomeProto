@@ -11,15 +11,50 @@
 - **Deploy**: Vercel (frontend) + Supabase (DB + Functions)
 - **CI**: GitHub Actions (vitest + vite build on PR/push to main)
 
-## 명령어
+## 실행 방법
+
+### HomeProto 프론트엔드
 
 ```bash
-npm run dev          # 개발 서버
+cd C:\Users\hi01\Desktop\H\def\HomeProto
+npm install
+npm run dev          # http://localhost:5173
+```
+
+### Supabase 백엔드 (Edge Functions)
+
+```bash
+# 로컬 Supabase 스택 실행 (초기 1회)
+npx supabase start
+
+# 마이그레이션 적용
+npx supabase db push
+
+# Edge Function 로컬 실행
+npx supabase functions serve
+
+# 특정 Function만 원격 배포
+npx supabase functions deploy <name>
+# 예: npx supabase functions deploy admin-login
+```
+
+### AdminDashBoard (관리자 페이지)
+
+```bash
+cd C:\Users\hi01\Desktop\H\def\AdminDashBoard
+npm install
+# .env.local 파일 생성 (최초 1회)
+# VITE_SUPABASE_URL=https://your-project-id.supabase.co
+npm run dev          # http://localhost:5174
+```
+
+### 빌드 및 테스트
+
+```bash
+# HomeProto
 npm run build        # 프로덕션 빌드
 npm test             # vitest (3 tests)
 npm run test:coverage
-npx supabase db push # 마이그레이션 적용
-npx supabase functions deploy <name>  # Edge Function 배포
 ```
 
 ## 디렉토리

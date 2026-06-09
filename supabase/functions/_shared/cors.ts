@@ -3,7 +3,8 @@
 
 const ALLOWED_ORIGINS = [
   'https://your-academy.vercel.app',  // 배포 후 실제 도메인으로 변경
-  'http://localhost:5173',            // 로컬 개발용
+  'http://localhost:5173',            // HomeProto 로컬 개발용
+  'http://localhost:5174',            // AdminDashBoard 로컬 개발용
 ]
 
 export function corsHeaders(req: Request): Record<string, string> {
