@@ -27,6 +27,7 @@ Deno.serve(async (req) => {
 
   const { password } = await req.json().catch(() => ({}))
   const adminPw = Deno.env.get('ADMIN_PASSWORD') ?? ''
+  console.log('DEBUG pw_len:', (password ?? '').length, 'secret_len:', adminPw.length)
 
   // 상수시간 비교로 타이밍 공격 방지
   const pwBytes  = new TextEncoder().encode(password ?? '')
@@ -45,7 +46,8 @@ Deno.serve(async (req) => {
     if (rl.count >= 3) {
       await sendAlertIfNeeded('login_fail', ip, userAgent, { attempts: rl.count })
     }
-    return new Response(JSON.stringify({ error: '비밀번호가 올바르지 않습니다' }), { status: 401, headers })
+    // TEMP DEBUG: 배포 확인 후 제거
+    return new Response(JSON.stringify({ error: '비밀번호가 올바르지 않습니다', _debug: { pw_len: (password ?? '').length, secret_len: adminPw.length } }), { status: 401, headers })
   }
 
   const token = await signJWT(makeLoginPayload())
