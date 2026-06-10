@@ -37,6 +37,37 @@ async function authenticate(req: Request, ip: string, ua: string) {
   return payload
 }
 
+async function syncUpcomingConsultationDate(
+  supabase: ReturnType<typeof createClient>,
+  applicationId: string,
+  newDate: string
+) {
+  const today = new Date().toISOString().slice(0, 10)
+  const { data: upcoming, error: selectError } = await supabase
+    .from('consultation_logs')
+    .select('id')
+    .eq('application_id', applicationId)
+    .gte('consultation_date', today)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+
+  if (selectError) {
+    console.error('예정 상담 이력 조회 실패:', selectError)
+    return
+  }
+  if (!upcoming) return
+
+  const { error: updateError } = await supabase
+    .from('consultation_logs')
+    .update({ consultation_date: newDate })
+    .eq('id', upcoming.id)
+
+  if (updateError) {
+    console.error('예정 상담 이력 날짜 동기화 실패:', updateError)
+  }
+}
+
 Deno.serve(async (req) => {
   const options = handleOptions(req)
   if (options) return options
@@ -90,6 +121,10 @@ Deno.serve(async (req) => {
     const { error } = await supabase.from('applications').update(updates).eq('id', id)
     if (error) {
       return new Response(JSON.stringify({ error: '수정 중 오류가 발생했습니다' }), { status: 500, headers })
+    }
+
+    if (typeof updates.scheduled_date === 'string') {
+      await syncUpcomingConsultationDate(supabase, id, updates.scheduled_date)
     }
 
     await log({ event_type: 'data_update', result: 'success', ip_address: ip, user_agent: ua,
