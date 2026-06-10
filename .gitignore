@@ -30,3 +30,7 @@ dist-ssr
 
 docs기록
 homeproto/docs/*
+
+# Worktrees / Supabase CLI local state
+.worktrees/
+supabase/.temp/
