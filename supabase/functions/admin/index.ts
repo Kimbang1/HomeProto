@@ -18,6 +18,7 @@ const patchSchema = z.object({
   kakao_link:  z.string().url()
     .refine(url => url.startsWith('https://'), { message: 'https URL만 허용됩니다' })
     .or(z.literal('')).optional(),
+  scheduled_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }).nullable().optional(),
 })
 
 async function authenticate(req: Request, ip: string, ua: string) {
@@ -60,7 +61,7 @@ Deno.serve(async (req) => {
 
     let query = supabase
       .from('applications')
-      .select('id, created_at, course_id, name, birth_date, gender, phone, address, military, national_employment, employment_hours, motivation, status, memo, kakao_link, courses(name)')
+      .select('id, created_at, course_id, name, birth_date, gender, phone, address, military, national_employment, employment_hours, motivation, status, memo, kakao_link, scheduled_date, courses(name)')
       .order('created_at', { ascending: false })
 
     if (courseId) query = query.eq('course_id', courseId)
