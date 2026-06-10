@@ -16,8 +16,9 @@ const getQuerySchema = z.object({
 })
 
 const postSchema = z.object({
-  application_id: z.string().uuid(),
-  content:        z.string().min(1).max(2000),
+  application_id:    z.string().uuid(),
+  content:           z.string().min(1).max(2000),
+  consultation_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }),
 })
 
 async function authenticate(req: Request, ip: string, ua: string) {
@@ -64,8 +65,9 @@ Deno.serve(async (req) => {
     const { application_id } = parsed.data
     const { data, error } = await supabase
       .from('consultation_logs')
-      .select('id, application_id, content, created_at')
+      .select('id, application_id, content, consultation_date, created_at')
       .eq('application_id', application_id)
+      .order('consultation_date', { ascending: false })
       .order('created_at', { ascending: false })
 
     if (error) {
@@ -84,10 +86,10 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: '입력값을 확인해주세요' }), { status: 400, headers })
     }
 
-    const { application_id, content } = parsed.data
+    const { application_id, content, consultation_date } = parsed.data
     const { data, error } = await supabase
       .from('consultation_logs')
-      .insert({ application_id, content })
+      .insert({ application_id, content, consultation_date })
       .select()
       .single()
 
