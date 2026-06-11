@@ -42,7 +42,7 @@ async function syncUpcomingConsultationDate(
   applicationId: string,
   newDate: string
 ) {
-  const today = new Date().toISOString().slice(0, 10)
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' })
   const { data: upcoming, error: selectError } = await supabase
     .from('consultation_logs')
     .select('id')
