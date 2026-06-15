@@ -34,7 +34,9 @@ function doPost(e) {
 
   if (!sheet) {
     sheet = ss.insertSheet(sheetName)
-    sheet.appendRow(['신청ID','신청일시','이름','생년월일','성별','전화번호','주거지','병역','국민취업','근로여부','지원동기'])
+    sheet.appendRow(['신청ID','신청일시','이름','생년월일','성별','전화번호','주거지','병역','국민취업','근로여부','지원동기','내일배움카드'])
+  } else if (!sheet.getRange(1, 12).getValue()) {
+    sheet.getRange(1, 12).setValue('내일배움카드')
   }
 
   sheet.appendRow([
@@ -49,6 +51,7 @@ function doPost(e) {
     data.national_employment ? 'O' : 'X',
     data.employment_hours,
     data.motivation || '',
+    data.has_training_card ? 'O' : 'X',
   ])
 
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))

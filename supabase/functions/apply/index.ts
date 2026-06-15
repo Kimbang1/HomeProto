@@ -16,6 +16,7 @@ const schema = z.object({
   phone:               z.string().regex(/^010-\d{4}-\d{4}$/),
   address:             z.string().min(1).max(100),
   military:            z.enum(['해당없음','복무중','복무완료','면제']).nullable().optional(),
+  has_training_card:   z.boolean(),
   national_employment: z.boolean(),
   employment_hours:    z.enum(['무직','15시간미만','15시간이상']),
   motivation:          z.string().max(1000).optional(),

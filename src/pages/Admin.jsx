@@ -203,7 +203,8 @@ function DetailPanel({ app, onClose, onUpdate }) {
       <Row label="전화번호" value={app.phone} />
       <Row label="주거지" value={app.address} />
       {app.military && <Row label="병역" value={app.military} />}
-      <Row label="국민취업제도" value={app.national_employment ? '참여' : '미참여'} />
+      <Row label="내일배움카드 소지" value={app.has_training_card ? '예' : '아니오'} />
+      <Row label="국민취업지원제도 참여" value={app.national_employment ? '예' : '아니오'} />
       <Row label="근로 여부" value={app.employment_hours} />
       {app.motivation && <Row label="지원동기" value={app.motivation} />}
 

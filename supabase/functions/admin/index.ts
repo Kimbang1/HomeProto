@@ -14,11 +14,15 @@ import { getClientIP } from '../_shared/rateLimit.ts'
 const patchSchema = z.object({
   id:          z.string().uuid(),
   status:      z.enum(['접수','상담예정','상담완료']).optional(),
+  enrollment_status: z.enum(['미등록','등록','취소']).optional(),
   memo:        z.string().max(2000).optional(),
   kakao_link:  z.string().url()
     .refine(url => url.startsWith('https://'), { message: 'https URL만 허용됩니다' })
     .or(z.literal('')).optional(),
   scheduled_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }).nullable().optional(),
+  is_blacklisted: z.boolean().optional(),
+  blacklist_reason: z.string().max(500).or(z.literal('')).nullable().optional(),
+  enrollment_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }).nullable().optional(),
 })
 
 async function authenticate(req: Request, ip: string, ua: string) {
@@ -38,7 +42,7 @@ async function authenticate(req: Request, ip: string, ua: string) {
 }
 
 async function syncUpcomingConsultationDate(
-  supabase: ReturnType<typeof createClient>,
+  supabase: any,
   applicationId: string,
   newDate: string
 ) {
@@ -89,13 +93,15 @@ Deno.serve(async (req) => {
   if (req.method === 'GET') {
     const url      = new URL(req.url)
     const courseId = url.searchParams.get('course_id')
+    const blacklistedOnly = url.searchParams.get('is_blacklisted') === 'true'
 
     let query = supabase
       .from('applications')
-      .select('id, created_at, course_id, name, birth_date, gender, phone, address, military, national_employment, employment_hours, motivation, status, memo, kakao_link, scheduled_date, courses(name)')
+      .select('id, created_at, course_id, name, birth_date, gender, phone, address, military, has_training_card, national_employment, employment_hours, motivation, status, enrollment_status, registered_at, registered_price, memo, kakao_link, scheduled_date, is_blacklisted, blacklist_reason, enrollment_date, courses(id, slug, name, duration, capacity, price)')
       .order('created_at', { ascending: false })
 
     if (courseId) query = query.eq('course_id', courseId)
+    if (blacklistedOnly) query = query.eq('is_blacklisted', true)
 
     const { data, error } = await query
     if (error) {
@@ -103,7 +109,7 @@ Deno.serve(async (req) => {
     }
 
     await log({ event_type: 'data_read', result: 'success', ip_address: ip, user_agent: ua,
-      details: { course_filter: courseId } })
+      details: { course_filter: courseId, is_blacklisted: blacklistedOnly } })
     return new Response(JSON.stringify({ applications: data }), { status: 200, headers })
   }
 
@@ -114,11 +120,42 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: '입력값을 확인해주세요' }), { status: 400, headers })
     }
 
-    const { id, ...updates } = parsed.data
+    const { id, ...requestedUpdates } = parsed.data
+    const updates: Record<string, unknown> = { ...requestedUpdates }
     if (Object.keys(updates).length === 0) {
       return new Response(JSON.stringify({ error: '변경할 항목을 하나 이상 입력해주세요' }), { status: 400, headers })
     }
-    const { error } = await supabase.from('applications').update(updates).eq('id', id)
+
+    if (requestedUpdates.enrollment_status === '등록') {
+      const { data: current, error: currentError } = await supabase
+        .from('applications')
+        .select('course_id, enrollment_status')
+        .eq('id', id)
+        .single()
+      if (currentError) {
+        return new Response(JSON.stringify({ error: '신청 정보를 확인하지 못했습니다' }), { status: 500, headers })
+      }
+
+      if (current.enrollment_status !== '등록') {
+        const { data: course, error: courseError } = await supabase
+          .from('courses')
+          .select('price')
+          .eq('id', current.course_id)
+          .single()
+        if (courseError) {
+          return new Response(JSON.stringify({ error: '강좌 금액을 확인하지 못했습니다' }), { status: 500, headers })
+        }
+        updates.registered_at = new Date().toISOString()
+        updates.registered_price = course.price
+      }
+    }
+
+    const { data, error } = await supabase
+      .from('applications')
+      .update(updates)
+      .eq('id', id)
+      .select('id, created_at, course_id, name, birth_date, gender, phone, address, military, has_training_card, national_employment, employment_hours, motivation, status, enrollment_status, registered_at, registered_price, memo, kakao_link, scheduled_date, is_blacklisted, blacklist_reason, enrollment_date, courses(id, slug, name, duration, capacity, price)')
+      .single()
     if (error) {
       return new Response(JSON.stringify({ error: '수정 중 오류가 발생했습니다' }), { status: 500, headers })
     }
@@ -129,7 +166,7 @@ Deno.serve(async (req) => {
 
     await log({ event_type: 'data_update', result: 'success', ip_address: ip, user_agent: ua,
       details: { id, changed_fields: Object.keys(updates) } })
-    return new Response(JSON.stringify({ ok: true }), { status: 200, headers })
+    return new Response(JSON.stringify({ ok: true, application: data }), { status: 200, headers })
   }
 
   return new Response(JSON.stringify({ error: '지원하지 않는 요청입니다' }), { status: 405, headers })

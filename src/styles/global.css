@@ -16,3 +16,11 @@ body { font-family: 'Pretendard', 'Apple SD Gothic Neo', sans-serif; color: #222
 @media (max-width: 768px) {
   .course-grid { grid-template-columns: 1fr; }
 }
+
+.modal-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.modal-scroll::-webkit-scrollbar {
+  display: none;
+}

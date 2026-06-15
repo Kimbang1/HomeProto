@@ -18,6 +18,15 @@ verify_jwt = false
 [functions.admin-consultations]
 verify_jwt = false
 
+[functions.admin-callbacks]
+verify_jwt = false
+
+[functions.admin-courses]
+verify_jwt = false
+
+[functions.admin-stats]
+verify_jwt = false
+
 [functions.apply]
 verify_jwt = false
 

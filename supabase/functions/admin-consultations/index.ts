@@ -21,6 +21,11 @@ const postSchema = z.object({
   consultation_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }),
 })
 
+const patchSchema = z.object({
+  id:                z.string().uuid(),
+  consultation_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { message: '날짜 형식이 올바르지 않습니다' }),
+})
+
 async function authenticate(req: Request, ip: string, ua: string) {
   const raw     = extractBearer(req)
   if (!raw) {
@@ -100,6 +105,30 @@ Deno.serve(async (req) => {
     await log({ event_type: 'data_update', result: 'success', ip_address: ip, user_agent: ua,
       details: { application_id, log_id: data.id } })
     return new Response(JSON.stringify({ log: data }), { status: 201, headers })
+  }
+
+  if (req.method === 'PATCH') {
+    const body   = await req.json().catch(() => null)
+    const parsed = patchSchema.safeParse(body)
+    if (!parsed.success) {
+      return new Response(JSON.stringify({ error: '입력값을 확인해주세요' }), { status: 400, headers })
+    }
+
+    const { id, consultation_date } = parsed.data
+    const { data, error } = await supabase
+      .from('consultation_logs')
+      .update({ consultation_date })
+      .eq('id', id)
+      .select('id, application_id, content, consultation_date, created_at')
+      .single()
+
+    if (error) {
+      return new Response(JSON.stringify({ error: '수정 중 오류가 발생했습니다' }), { status: 500, headers })
+    }
+
+    await log({ event_type: 'data_update', result: 'success', ip_address: ip, user_agent: ua,
+      details: { application_id: data.application_id, log_id: id } })
+    return new Response(JSON.stringify({ log: data }), { status: 200, headers })
   }
 
   return new Response(JSON.stringify({ error: '지원하지 않는 요청입니다' }), { status: 405, headers })
